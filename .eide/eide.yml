@@ -1,0 +1,95 @@
+version: "4.1"
+name: my_foc
+type: ARM
+deviceName: STM32G431CBTx
+packDir: .pack/Keil/STM32G4xx_DFP_Revised.1.1.0
+srcDirs:
+  - Core/Src
+  - Drivers/STM32G4xx_HAL_Driver/Src
+  - App/src
+  - Foc/src
+  - Int/src
+  - Com
+virtualFolder:
+  name: <virtual_root>
+  files:
+    - path: startup_stm32g431xx.s
+  folders: []
+dependenceList: []
+outDir: build
+miscInfo:
+  uid: bccbb9039aebb86966f5b6a50a164a9f
+targets:
+  Debug:
+    cppPreprocessAttrs:
+      defineList:
+        - STM32G431xx
+        - USE_HAL_DRIVER
+      incList:
+        - .
+        - Core/Inc
+        - Drivers/STM32G4xx_HAL_Driver/Inc
+        - Drivers/STM32G4xx_HAL_Driver/Inc/Legacy
+        - Drivers/CMSIS/Include
+        - Drivers/CMSIS/Device/ST/STM32G4xx/Include
+        - Com/inc
+        - Int/inc
+        - App/inc
+        - Foc/inc
+      libList: []
+    excludeList:
+      - <virtual_root>/foc_pid.c
+    settings:
+      debugger: cortex-debug
+    toolchain: GCC
+    toolchainConfigMap:
+      GCC:
+        archExtensions: ""
+        cpuType: Cortex-M4
+        floatingPointHardware: single
+        options:
+          version: 5
+          afterBuildTasks: []
+          asm-compiler: {}
+          beforeBuildTasks: []
+          c/cpp-compiler:
+            language-c: gnu11
+            language-cpp: c++11
+            one-elf-section-per-data: true
+            one-elf-section-per-function: true
+            optimization: level-debug
+            warnings: all-warnings
+          global:
+            $float-abi-type: hard
+            arm-thumb-mode: thumb
+            not-use-syscalls: true
+            output-debug-info: enable
+            use-newlib-nano: true
+          linker:
+            $outputTaskExcludes:
+              - .bin
+            $toolName: auto
+            LIB_FLAGS: -lm
+            output-format: elf
+            remove-unused-input-sections: true
+        scatterFilePath: STM32G431XX_FLASH.ld
+        storageLayout:
+          RAM: []
+          ROM: []
+        useCustomScatterFile: true
+    uploadConfigMap:
+      JLink:
+        baseAddr: ""
+        bin: ""
+        cpuInfo:
+          cpuName: "null"
+          vendor: "null"
+        otherCmds: ""
+        proType: 1
+        speed: 8000
+      OpenOCD:
+        baseAddr: "0x08000000"
+        bin: ""
+        interface: cmsis-dap
+        target: stm32g4x
+    uploader: OpenOCD
