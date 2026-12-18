@@ -1,5 +1,30 @@
 #include "foc_svpwm.h"
+#include <math.h>
 
+static float deadtime_gain(float iref)
+{
+    float k = iref / DEADTIME_CURRENT_FULL;
+    if (k > 1.0f)  k = 1.0f;
+    if (k < -1.0f) k = -1.0f;
+    return k;
+}
+
+void deadtime_compensate(Foc_t* foc_param)
+{
+    float c = cosf(foc_param->theta);
+    float s = sinf(foc_param->theta);
+
+    float ialpha = foc_param->id_target * c - foc_param->iq_target * s;
+    float ibeta  = foc_param->id_target * s + foc_param->iq_target * c;
+    
+    float iu = ialpha;
+    float iv = -0.5f * ialpha + SQRT3_OVER_2 * ibeta;
+    float iw = -0.5f * ialpha - SQRT3_OVER_2 * ibeta;
+
+    foc_param->vu_raw += DEADTIME_COMP_VOLT * deadtime_gain(iu);
+    foc_param->vv_raw += DEADTIME_COMP_VOLT * deadtime_gain(iv);
+    foc_param->vw_raw += DEADTIME_COMP_VOLT * deadtime_gain(iw);
+}
 static float svpwm_limit(float duty)
 {
     if (duty < 0.0f) return 0.0f;

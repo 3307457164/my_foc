@@ -119,7 +119,8 @@ int main(void)
   /*启动FOC中断*/
 	printf("HPW_Foc Running\r\n");
   motor_driver_enable();
-  g_foc.mode = FOC_MODE_POSITION;  
+  g_foc.mode = FOC_MODE_SPEED;  
+  g_foc.rpm_target = 1000;
   HAL_TIM_Base_Start_IT(&htim6);
   /* USER CODE END 2 */
 

@@ -26,9 +26,9 @@ void vofa_send_task(void)
     s_vofa_send.send_data_array[1]  = g_foc.iq;
     s_vofa_send.send_data_array[2]  = g_foc.id_target;
     s_vofa_send.send_data_array[3]  = g_foc.iq_target;
-    s_vofa_send.send_data_array[4]  = g_foc.vd;
-    s_vofa_send.send_data_array[5]  = g_foc.vq;
-    s_vofa_send.send_data_array[6]  = g_foc.pos_target;
+    s_vofa_send.send_data_array[4]  = g_current.iu;
+    s_vofa_send.send_data_array[5]  = g_current.iv;
+    s_vofa_send.send_data_array[6]  = g_current.iw;
     s_vofa_send.send_data_array[7]  = encoder_get_mech_angle(&g_kth7823) * 180.0f / PI;
     s_vofa_send.send_data_array[8]  = g_current.iw;
     s_vofa_send.send_data_array[9]  = g_foc.rpm_target;

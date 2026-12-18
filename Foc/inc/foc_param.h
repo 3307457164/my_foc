@@ -2,6 +2,9 @@
 #define __FOC_PARAM_H__
 
 #include "main.h"
+#include "motor.h"
+#include "board.h"
+
 /* 常数*/
 #define PI           3.141592653589793f
 #define TWO_PI       (2.0f * PI)          // 或者直接写 6.283185307179586f
@@ -50,6 +53,11 @@ Ki_speed = Kp_speed × (ω_s / 3)       // 单位 A/(rpm·s)
 #define PID_KD_POS          0.0f       /* 不加微分，避免编码器量化噪声 */
 #define PID_OUT_MAX_POS     100.0f     /* 位置环输出(转速给定)上限(rpm) */
 #define PID_OUT_MIN_POS    (-100.0f)
+
+/* ---------------- 死区补偿 ---------------- */
+#define DEADTIME_COMP_VOLT     (VBUS_NOMINAL * DEADTIME_S / PWM_PERIOD_S) /* 12V×0.7us/50us=0.168V */
+#define DEADTIME_CURRENT_FULL  0.02f   /* 满额补偿对应的参考电流(A)，先0.02，按实验调 */
+
 
 typedef enum
 {

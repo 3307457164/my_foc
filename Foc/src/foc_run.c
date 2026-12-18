@@ -33,7 +33,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             case FOC_MODE_SPEED:
                 if (++s_spd_div >= SPEED_LOOP_DIV)
                 {
-                    
                     s_spd_div = 0;
                     g_pid_speed.target   = g_foc.rpm_target;
                     g_pid_speed.feedback = encoder_get_speed_rpm(&g_kth7823);
@@ -77,6 +76,7 @@ static void foc_output(void)
 {
     inv_park(&g_foc);
     inv_clarke(&g_foc);
+    if(g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION) deadtime_compensate(&g_foc);   /* 在 SVPWM 零序注入之前加 */
     svpwm_calc(&g_foc, g_current.vbus);
     motor_drive_pwm_update(&g_foc);
 }
