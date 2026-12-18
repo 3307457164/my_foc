@@ -99,9 +99,9 @@ int main(void)
   MX_USART2_UART_Init();
   MX_USART3_UART_Init();
   MX_TIM1_Init();
-  MX_TIM6_Init();
   MX_ADC2_Init();
   MX_TIM3_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   /*硬件接口层初始化*/
   led_init_all();
@@ -121,7 +121,8 @@ int main(void)
   motor_driver_enable();
   g_foc.mode = FOC_MODE_SPEED;  
   g_foc.rpm_target = 1000;
-  HAL_TIM_Base_Start_IT(&htim6);
+  __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);   /* 清掉初始化时 UG 置起的 UIF */
+  HAL_TIM_Base_Start_IT(&htim2);
   /* USER CODE END 2 */
 
   /* Infinite loop */

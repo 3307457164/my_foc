@@ -17,7 +17,7 @@ static void foc_current_loop(void);
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-    if (htim->Instance == TIM6)
+    if (htim->Instance == TIM2)
     {
         encoder_update(&g_kth7823);
         current_sense_update(&g_current);
