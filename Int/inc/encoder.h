@@ -47,6 +47,7 @@ int32_t encoder_get_delta(const Encoder_t *enc);
 int32_t encoder_get_total(const Encoder_t *enc);
 float encoder_get_mech_angle(const Encoder_t *enc);
 float encoder_get_mech_angle_total(const Encoder_t* enc);
+float encoder_get_mech_angle_aligned(const Encoder_t *enc);
 float encoder_get_elec_angle(const Encoder_t *enc);
 void encoder_set_dir(Encoder_t *enc, int8_t dir);
 void encoder_set_zero(Encoder_t *enc);

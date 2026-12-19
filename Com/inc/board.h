@@ -11,6 +11,11 @@
 #define VBUS_SENSE_DIV   (4.7f / 104.7f)   /* R56/(R83+R56) */
 #define VBUS_MIN_RUN     8.0f              /* 低于此值不允许驱动 */
 
+/* 电压圆限幅余量系数：留 5% 给死区补偿(最多约 0.17V)、母线采样误差/纹波、PI 超调。
+   运行时用实测 vbus 算：vlim = VOLT_LIMIT_SCALE * vbus / √3 */
+#define VOLT_LIMIT_SCALE     0.95f
+
+
 /* ---- 电流采样电路 ---- */
 #define CS_SHUNT_OHM     0.01f            /* 下桥采样电阻 10mΩ */
 #define CS_AMP_GAIN      10.0f             /* 差分放大器增益 */

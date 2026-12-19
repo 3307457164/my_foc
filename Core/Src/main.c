@@ -109,20 +109,59 @@ int main(void)
   encoder_init(&g_kth7823, &htim3, ENCODER_CPR, MOTOR_POLE_PAIRS);
   motor_driver_init();
   foc_run_init();
-  /*校准工作*/
-  current_sense_calibrate(&g_current);
+  /*校准工作：先使能栅极驱动、输出零矢量，让偏置电路进入工作状态后再标电流零偏*/
   motor_driver_enable();
+  HAL_Delay(100);
+  current_sense_calibrate(&g_current);
+  printf("CS offset U=%d W=%d (x10)\r\n", (int)(g_current.offset[0] * 10.0f), (int)(g_current.offset[1] * 10.0f));
   if (foc_align_rotor()) printf("Align OK\r\n");
   else                   printf("Align Failed\r\n");
   motor_driver_disable();
   HAL_Delay(200);
   /*启动FOC中断*/
-	printf("HPW_Foc Running\r\n");
+ /*	printf("HPW_Foc Running\r\n");
   motor_driver_enable();
   g_foc.mode = FOC_MODE_SPEED;  
-  g_foc.rpm_target = 1000;
+  g_foc.rpm_target = 500;
+  __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);   // 清掉初始化时 UG 置起的 UIF 
+  HAL_TIM_Base_Start_IT(&htim2); */
+   /* ===== 齿槽标定 + 运行时查表前馈 ===== */
+  foc_cogging_init();
+  printf("HPW_Foc Running\r\n");
+  motor_driver_enable();
+
+  /* 位置模式锁住当前角度，再启动 TIM2，让位置/速度/电流三环接管 */
+  g_foc.mode = FOC_MODE_POSITION;
+  g_foc.rpm_target = 0.0f;
+  g_foc.iq_target = 0.0f;
+  g_foc.pos_target = encoder_get_mech_angle_total(&g_kth7823) * 180.0f / PI;
   __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);   /* 清掉初始化时 UG 置起的 UIF */
   HAL_TIM_Base_Start_IT(&htim2);
+  HAL_Delay(300);
+
+  printf("Cogging calibrating...\r\n");
+  if (foc_cogging_calibrate())
+  {
+      printf("Cogging OK\r\n");
+      foc_cogging_dump();          /* 720 点 CSV 从串口输出 */
+
+      /* 第二步：切速度模式 100rpm，运行时按角度查表前馈
+         每 3s 自动开关一次前馈，方便同一次 VOFA 记录里对比补偿前后 */
+      g_foc.mode = FOC_MODE_SPEED;
+      g_foc.iq_target = 0.0f;
+      g_foc.rpm_target = 100.0f;
+      foc_cogging_enable(1U);
+      printf("Speed 100rpm, FF toggle 3s\r\n");
+  }
+  else
+  {
+      printf("Cogging Failed\r\n");
+      g_foc.mode = FOC_MODE_STOP;
+      g_foc.iq_target = 0.0f;
+      g_foc.rpm_target = 0.0f;
+      HAL_Delay(10);
+      motor_driver_disable();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -132,6 +171,26 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    {
+      static uint32_t s_t_ff = 0U;
+      static uint8_t  s_ff_on = 1U;
+
+      if (g_foc.mode == FOC_MODE_SPEED)
+      {
+        if (s_t_ff == 0U)
+        {
+          s_t_ff = HAL_GetTick();
+          if (s_t_ff == 0U) s_t_ff = 1U;
+        }
+        else if ((HAL_GetTick() - s_t_ff) >= 3000U)
+        {
+          s_t_ff = HAL_GetTick();
+          s_ff_on = (s_ff_on != 0U) ? 0U : 1U;
+          foc_cogging_enable(s_ff_on);
+          printf("FF %s\r\n", s_ff_on ? "ON" : "OFF");
+        }
+      }
+    }
     vofa_send_task();
   }
   /* USER CODE END 3 */

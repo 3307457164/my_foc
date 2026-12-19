@@ -14,8 +14,8 @@ void deadtime_compensate(Foc_t* foc_param)
     float c = cosf(foc_param->theta);
     float s = sinf(foc_param->theta);
 
-    float ialpha = foc_param->id_target * c - foc_param->iq_target * s;
-    float ibeta  = foc_param->id_target * s + foc_param->iq_target * c;
+    float ialpha = foc_param->id_target * c - foc_param->iq_ref * s;
+    float ibeta  = foc_param->id_target * s + foc_param->iq_ref * c;
     
     float iu = ialpha;
     float iv = -0.5f * ialpha + SQRT3_OVER_2 * ibeta;
@@ -25,6 +25,7 @@ void deadtime_compensate(Foc_t* foc_param)
     foc_param->vv_raw += DEADTIME_COMP_VOLT * deadtime_gain(iv);
     foc_param->vw_raw += DEADTIME_COMP_VOLT * deadtime_gain(iw);
 }
+
 static float svpwm_limit(float duty)
 {
     if (duty < 0.0f) return 0.0f;

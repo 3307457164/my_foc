@@ -22,18 +22,18 @@ static void vofa_data_process(void)
 void vofa_send_task(void)
 {
     //填需要发送的数据 需要观察的变量等
-    s_vofa_send.send_data_array[0]  = g_foc.id;
-    s_vofa_send.send_data_array[1]  = g_foc.iq;
-    s_vofa_send.send_data_array[2]  = g_foc.id_target;
-    s_vofa_send.send_data_array[3]  = g_foc.iq_target;
-    s_vofa_send.send_data_array[4]  = g_current.iu;
-    s_vofa_send.send_data_array[5]  = g_current.iv;
-    s_vofa_send.send_data_array[6]  = g_current.iw;
-    s_vofa_send.send_data_array[7]  = encoder_get_mech_angle(&g_kth7823) * 180.0f / PI;
-    s_vofa_send.send_data_array[8]  = g_current.iw;
-    s_vofa_send.send_data_array[9]  = g_foc.rpm_target;
-    s_vofa_send.send_data_array[10] = encoder_get_elec_angle(&g_kth7823);
-    s_vofa_send.send_data_array[11] = encoder_get_speed_rpm(&g_kth7823);
+    s_vofa_send.send_data_array[0]  = g_foc.iq;
+    s_vofa_send.send_data_array[1]  = g_foc.iq_target;
+    s_vofa_send.send_data_array[2]  = g_foc.iq_ff;
+    s_vofa_send.send_data_array[3]  = g_foc.iq_ref;
+    s_vofa_send.send_data_array[4]  = encoder_get_mech_angle_aligned(&g_kth7823) * 180.0f / PI;
+    s_vofa_send.send_data_array[5]  = encoder_get_speed_rpm(&g_kth7823);
+    s_vofa_send.send_data_array[6]  = g_foc.rpm_target;
+    s_vofa_send.send_data_array[7]  = g_foc.id;
+    s_vofa_send.send_data_array[8]  = g_foc.vq;
+    s_vofa_send.send_data_array[9]  = g_foc.vd;
+    s_vofa_send.send_data_array[10] = g_current.vbus;
+    s_vofa_send.send_data_array[11] = g_foc.theta;
 
     vofa_data_process();
 }

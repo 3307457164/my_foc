@@ -68,12 +68,38 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
         foc_current_loop();//电流环
         foc_output();//输出三相PWM占空比
+        foc_cogging_isr_tick();   /* 齿槽标定扫描用，没在标定时立刻返回 */
     }
 }
+
+/* 电压圆限幅：|v| 超过 vlim 就按比例缩到圆上。
+   Clarke 是幅值不变型，线性 SVPWM 能输出的最大电压矢量幅值 = vbus/√3。
+   用实测 vbus，母线电压下降时上限也跟着降。 */
+static void voltage_circle_limit(Foc_t *foc, float vbus)
+{
+    float vlim  = VOLT_LIMIT_SCALE * vbus / SQRT3;
+    float vmag2 = foc->vd * foc->vd + foc->vq * foc->vq;
+
+    if (vmag2 <= vlim * vlim) return;      /* 没超圆直接返回，不浪费 sqrt */
+
+    float vmag = sqrtf(vmag2);
+    float k    = vlim / vmag;
+
+    /* 把被削掉的电压从电流环积分里退回去，防止积分继续顶 */
+    if (g_pid_id.ki > 0.0f)
+        g_pid_id.integral -= foc->vd * (1.0f - k) / g_pid_id.ki;
+    if (g_pid_iq.ki > 0.0f)
+        g_pid_iq.integral -= foc->vq * (1.0f - k) / g_pid_iq.ki;
+
+    foc->vd *= k;
+    foc->vq *= k;
+}
+
 
 /* ---------- 三相占空比输出给UVW---------- */
 static void foc_output(void)
 {
+    voltage_circle_limit(&g_foc, g_current.vbus);   /* 必须在 inv_park 之前 */
     inv_park(&g_foc);
     inv_clarke(&g_foc);
     if(g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION) deadtime_compensate(&g_foc);   /* 在 SVPWM 零序注入之前加 */
@@ -92,7 +118,27 @@ static void foc_current_loop(void)
     {
         g_foc.vd = OPENLOOP_VOLT;
         g_foc.vq = 0.0f;
+        g_foc.iq_ff = 0.0f;
+        g_foc.iq_ref = 0.0f;
         return;
+    }
+
+    /* 齿槽前馈：按对齐后的机械角查表，叠加到 iq 给定 */
+    g_foc.iq_ff = 0.0f;
+    if (foc_cogging_is_enabled() &&
+        (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION))
+    {
+        g_foc.iq_ff = foc_cogging_get(encoder_get_mech_angle_aligned(&g_kth7823));
+    }
+
+    g_foc.iq_ref = g_foc.iq_target + g_foc.iq_ff;
+    if (g_foc.iq_ref > COGGING_IQ_TOTAL_MAX)
+    {
+        g_foc.iq_ref = COGGING_IQ_TOTAL_MAX;
+    }
+    else if (g_foc.iq_ref < -COGGING_IQ_TOTAL_MAX)
+    {
+        g_foc.iq_ref = -COGGING_IQ_TOTAL_MAX;
     }
 
     g_pid_id.target   = g_foc.id_target;
@@ -100,7 +146,7 @@ static void foc_current_loop(void)
     pid_update(&g_pid_id);
     g_foc.vd = g_pid_id.output;
 
-    g_pid_iq.target   = g_foc.iq_target;
+    g_pid_iq.target   = g_foc.iq_ref;
     g_pid_iq.feedback = g_foc.iq;
     pid_update(&g_pid_iq);
     g_foc.vq = g_pid_iq.output;
@@ -115,53 +161,69 @@ void foc_run_init(void)
     g_foc.vd = 0.0f;
     g_foc.vq = 0.0f;
     g_foc.theta = 0.0f;
+    g_foc.id_target = 0.0f;
+    g_foc.iq_target = 0.0f;
+    g_foc.iq_ff = 0.0f;
+    g_foc.iq_ref = 0.0f;
+    g_foc.rpm_target = 0.0f;
+    g_foc.pos_target = 0.0f;
+    g_foc.mode = FOC_MODE_STOP;
 }
 
-/**
- * @brief 一次性转子对齐：把转子拉到电角度 0，并把这一刻记成编码器零点
- * @return 1 = 对齐成功  0 = 母线太低，没做，零点不可信
- * @note  必须在 TIM6 控制中断启动之前调用。
- *        中断里有自己的 switch，会把 vd/vq 和 CCR 改掉，两边会打架。
- */
+static void foc_align_move(float target, uint16_t move_ms, uint16_t hold_ms)
+{
+    float start = g_foc.theta;
+    uint32_t total = (uint32_t)move_ms + hold_ms;
+    uint32_t t;
+
+    for (t = 0U; t < total; t++)
+    {
+        if (t < move_ms)
+        {
+            float k = (float)t / (float)(move_ms - 1U);
+            k = k * k * (3.0f - 2.0f * k);   /* 慢起慢停 */
+            g_foc.theta = start + (target - start) * k;
+        }
+        else
+        {
+            g_foc.theta = target;
+        }
+
+        g_foc.vd = ALIGN_VOLT;
+        g_foc.vq = 0.0f;
+        foc_output();
+
+        encoder_update(&g_kth7823);
+        current_sense_update(&g_current);
+        HAL_Delay(1U);
+    }
+}
+
 uint8_t foc_align_rotor(void)
 {
-    uint16_t t;
-
-    /* 母线滤波爬得慢(α=0.05, τ≈1ms)，先读一次原始值直接跳过去，免得占空比算错 */
     current_sense_update(&g_current);
     g_current.vbus = g_current.vbus_raw;
-
     if (g_current.vbus < VBUS_MIN_RUN) return 0u;
 
-    /* --- 1) 给一个固定不动的电压矢量：theta = 0，电压全给 d 轴 --- */
     g_foc.theta = ALIGN_THETA;
-    g_foc.vd    = ALIGN_VOLT;
-    g_foc.vq    = 0.0f;
 
-    inv_park(&g_foc);       /* vd/vq -> vα/vβ */
-    inv_clarke(&g_foc);     /* vα/vβ -> vu/vv/vw */
-    svpwm_calc(&g_foc, g_current.vbus);
-    motor_drive_pwm_update(&g_foc);
+    /* 0° → +90°，慢慢拉 */
+    foc_align_move(ALIGN_THETA + ALIGN_SWING_ANGLE,
+                   ALIGN_MOVE_MS, ALIGN_END_HOLD_MS);
 
-    /* --- 2) 保持住：矢量不动，转子顺着磁拉力转到这个方向 --- */
-    for (t = 0u; t < ALIGN_HOLD_MS; t++)
-    {
-        encoder_update(&g_kth7823);     /* 读 TIM3 计数，更新角度与速度 */
-        current_sense_update(&g_current);
-        HAL_Delay(1u);
-    }
+    /* +90° → -90°，慢慢拉到另一侧 */
+    foc_align_move(ALIGN_THETA - ALIGN_SWING_ANGLE,
+                   ALIGN_MOVE_MS * 2U, ALIGN_END_HOLD_MS);
 
-    /* --- 3) 趁电压还吸着、转子还贴着磁场，把这一刻记成电角度零点 ---
-       (撤力后再记会被齿槽力往回拽一点，记下来的就不是对齐位置了) */
+    /* -90° → 0°，回到最终零点并稳定 */
+    foc_align_move(ALIGN_THETA,
+                   ALIGN_MOVE_MS, ALIGN_HOLD_MS);
+
     encoder_set_zero(&g_kth7823);
 
-    /* --- 4) 撤力：零矢量，三相占空比都是 50%，不产生任何转矩 --- */
     g_foc.vd = 0.0f;
     g_foc.vq = 0.0f;
-    inv_park(&g_foc);
-    inv_clarke(&g_foc);
-    svpwm_calc(&g_foc, g_current.vbus);
-    motor_drive_pwm_update(&g_foc);
+    foc_output();
 
     return 1u;
 }

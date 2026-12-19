@@ -25,6 +25,9 @@
 #define ALIGN_VOLT      3.0f                        /* 对齐电压*/
 #define ALIGN_THETA     0.0f                        /* 对齐用的电角度 */
 #define ALIGN_HOLD_MS   800u                        /* 保持时间(ms)，等转子稳住 */
+#define ALIGN_SWING_ANGLE   HALF_PI
+#define ALIGN_MOVE_MS       300U
+#define ALIGN_END_HOLD_MS   100U
 
 /* ---------------- 电流环(PI)参数 ---------------- */
 #define CURRENT_LOOP_TS      (1.0f / 20000.0f)  /* 电流环周期(s) = 50us */
@@ -98,13 +101,15 @@ typedef struct
     float iq;       /* 实测电流 q 分量 */
 
     float id_target;   /* d轴电流给定(A) */
-    float iq_target;   /* q轴电流给定(A) */
+    float iq_target;   /* q轴电流给定(A)：速度/位置环输出 */
+    float iq_ff;       /* 齿槽前馈补偿电流(A) */
+    float iq_ref;      /* q轴总给定 = iq_target + iq_ff，限幅后送电流环 */
 
     FocMode_t mode;
 
     float rpm_target;   /* 速度环给定命令(rpm)：用户想去哪 */
     float rpm_ramp;     /* 速度模式：斜坡后的值，真正喂给速度环的目标 */
-    float pos_target;   /* 位置环给定(机械角 rad) */
+    float pos_target;   /* 位置环给定(机械角，度) */
 }Foc_t;
 
 

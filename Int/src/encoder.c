@@ -115,6 +115,17 @@ float encoder_get_mech_angle(const Encoder_t *enc)
 }
 
 /**
+ * @brief 获取相对对齐零点的机械角(弧度)，归到 [0, 2π)
+ * @param enc 编码器结构体实例
+ * @return 对齐后的机械角
+ */
+float encoder_get_mech_angle_aligned(const Encoder_t *enc)
+{
+    return encoder_wrap_0_2pi(encoder_get_mech_angle(enc) - enc->zero_offset);
+}
+
+
+/**
  * @brief 获取累计走过的机械角度(会超过2π)
  * @param enc 编码器结构体实例
  * @return 累计走过的机械角度
