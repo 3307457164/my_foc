@@ -68,7 +68,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
         foc_current_loop();//电流环
         foc_output();//输出三相PWM占空比
-        foc_cogging_isr_tick();   /* 齿槽标定扫描用，没在标定时立刻返回 */
     }
 }
 
@@ -118,38 +117,27 @@ static void foc_current_loop(void)
     {
         g_foc.vd = OPENLOOP_VOLT;
         g_foc.vq = 0.0f;
-        g_foc.iq_ff = 0.0f;
-        g_foc.iq_ref = 0.0f;
         return;
     }
 
-    /* 齿槽前馈：按对齐后的机械角查表，叠加到 iq 给定 */
-    g_foc.iq_ff = 0.0f;
-    if (foc_cogging_is_enabled() &&
-        (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION))
+    /* 齿槽前馈：按对齐后的机械角查表 */
+    float iq_ff = 0.0f;
+    if (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION)
     {
-        g_foc.iq_ff = foc_cogging_get(encoder_get_mech_angle_aligned(&g_kth7823));
+        iq_ff = foc_cogging_get(encoder_get_mech_angle_aligned(&g_kth7823));
     }
-
-    g_foc.iq_ref = g_foc.iq_target + g_foc.iq_ff;
-    if (g_foc.iq_ref > COGGING_IQ_TOTAL_MAX)
-    {
-        g_foc.iq_ref = COGGING_IQ_TOTAL_MAX;
-    }
-    else if (g_foc.iq_ref < -COGGING_IQ_TOTAL_MAX)
-    {
-        g_foc.iq_ref = -COGGING_IQ_TOTAL_MAX;
-    }
+    /* q 轴给定叠加前馈并限幅 */
+    g_pid_iq.target = g_foc.iq_target + iq_ff;
+    if (g_pid_iq.target > COGGING_IQ_TOTAL_MAX) g_pid_iq.target = COGGING_IQ_TOTAL_MAX;
+    else if (g_pid_iq.target < -COGGING_IQ_TOTAL_MAX) g_pid_iq.target = -COGGING_IQ_TOTAL_MAX;
+    g_pid_iq.feedback = g_foc.iq;
+    pid_update(&g_pid_iq);
+    g_foc.vq = g_pid_iq.output;
 
     g_pid_id.target   = g_foc.id_target;
     g_pid_id.feedback = g_foc.id;
     pid_update(&g_pid_id);
     g_foc.vd = g_pid_id.output;
-
-    g_pid_iq.target   = g_foc.iq_ref;
-    g_pid_iq.feedback = g_foc.iq;
-    pid_update(&g_pid_iq);
-    g_foc.vq = g_pid_iq.output;
 }
 
 void foc_run_init(void)
@@ -163,8 +151,6 @@ void foc_run_init(void)
     g_foc.theta = 0.0f;
     g_foc.id_target = 0.0f;
     g_foc.iq_target = 0.0f;
-    g_foc.iq_ff = 0.0f;
-    g_foc.iq_ref = 0.0f;
     g_foc.rpm_target = 0.0f;
     g_foc.pos_target = 0.0f;
     g_foc.mode = FOC_MODE_STOP;

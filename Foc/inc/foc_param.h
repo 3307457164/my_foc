@@ -102,8 +102,6 @@ typedef struct
 
     float id_target;   /* d轴电流给定(A) */
     float iq_target;   /* q轴电流给定(A)：速度/位置环输出 */
-    float iq_ff;       /* 齿槽前馈补偿电流(A) */
-    float iq_ref;      /* q轴总给定 = iq_target + iq_ff，限幅后送电流环 */
 
     FocMode_t mode;
 
