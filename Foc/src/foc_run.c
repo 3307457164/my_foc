@@ -126,10 +126,11 @@ static void foc_current_loop(void)
     {
         iq_ff = foc_cogging_get(encoder_get_mech_angle_aligned(&g_kth7823));
     }
-    /* q 轴给定叠加前馈并限幅 */
-    g_pid_iq.target = g_foc.iq_target + iq_ff;
-    if (g_pid_iq.target > COGGING_IQ_TOTAL_MAX) g_pid_iq.target = COGGING_IQ_TOTAL_MAX;
-    else if (g_pid_iq.target < -COGGING_IQ_TOTAL_MAX) g_pid_iq.target = -COGGING_IQ_TOTAL_MAX;
+    /* q 轴总给定 = 外环输出 + 齿槽前馈，限幅后送电流环，死区补偿也用它 */
+    g_foc.iq_ref = g_foc.iq_target + iq_ff;
+    if (g_foc.iq_ref > COGGING_IQ_TOTAL_MAX) g_foc.iq_ref = COGGING_IQ_TOTAL_MAX;
+    else if (g_foc.iq_ref < -COGGING_IQ_TOTAL_MAX) g_foc.iq_ref = -COGGING_IQ_TOTAL_MAX;
+    g_pid_iq.target = g_foc.iq_ref;
     g_pid_iq.feedback = g_foc.iq;
     pid_update(&g_pid_iq);
     g_foc.vq = g_pid_iq.output;
@@ -151,6 +152,7 @@ void foc_run_init(void)
     g_foc.theta = 0.0f;
     g_foc.id_target = 0.0f;
     g_foc.iq_target = 0.0f;
+    g_foc.iq_ref = 0.0f;
     g_foc.rpm_target = 0.0f;
     g_foc.pos_target = 0.0f;
     g_foc.mode = FOC_MODE_STOP;

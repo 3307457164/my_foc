@@ -121,7 +121,7 @@ int main(void)
   printf("HPW_Foc Running\r\n");
   motor_driver_enable();
   g_foc.mode = FOC_MODE_SPEED;
-  g_foc.rpm_target = 500;
+  g_foc.rpm_target = 100;
   __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);   /* 清掉初始化时 UG 置起的 UIF */
   HAL_TIM_Base_Start_IT(&htim2);
   /* USER CODE END 2 */
