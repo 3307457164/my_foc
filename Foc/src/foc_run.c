@@ -34,7 +34,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 if (++s_spd_div >= SPEED_LOOP_DIV)
                 {
                     s_spd_div = 0;
-                    g_pid_speed.target   = g_foc.rpm_target;
+                    /* 速度给定按加速度上限斜坡推进，不再阶跃 */
+                    g_foc.rpm_ramp = profile_slew(g_foc.rpm_target, g_foc.rpm_ramp,PROFILE_AMAX_RPM_S, SPEED_LOOP_TS);
+                    g_pid_speed.target   = g_foc.rpm_ramp;
                     g_pid_speed.feedback = encoder_get_speed_rpm(&g_kth7823);
                     pid_update(&g_pid_speed);
                     g_foc.iq_target = g_pid_speed.output;
@@ -42,22 +44,35 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 break;
             case FOC_MODE_POSITION:
                 ++s_pos_div;
-                /* 速度环：第 40 拍、第 80 拍各跑一次，间隔 2ms */
-                if (s_pos_div == SPEED_LOOP_DIV || s_pos_div == POSITION_LOOP_DIV)
+                if (s_pos_div >= POSITION_LOOP_DIV)   /* 第 80 拍 = 4ms：规划 + 位置环 + 速度环 */
                 {
-                    g_pid_speed.target   = g_foc.rpm_target;
+                    s_pos_div = 0;
+                    /* 1) 新请求：起点取当前实际位置(多圈rad)，再启动轨迹 */
+                    if (g_profile.start_request)
+                    {
+                        g_profile.start_request = 0;
+                        profile_start(&g_profile, profile_get_pos(), g_profile.start_delta);
+                    }
+                    /* 2) 轨迹推一拍 4ms */
+                    profile_update(&g_profile, POSITION_LOOP_TS);
+                    /* 3) 位置环跟踪规划位置(多圈rad) */
+                    g_pid_pos.target   = g_profile.theta_target;
+                    g_pid_pos.feedback = profile_get_pos();
+                    pid_update(&g_pid_pos);
+                    /* 4) 速度给定 = 规划速度前馈 + 位置环修正，单位 rpm */
+                    g_foc.rpm_ramp = g_profile.omega_target * 60.0f / TWO_PI + g_pid_pos.output;
+                    /* 5) 同一拍立刻跑速度环，用上新的给定 */
+                    g_pid_speed.target   = g_foc.rpm_ramp;
                     g_pid_speed.feedback = encoder_get_speed_rpm(&g_kth7823);
                     pid_update(&g_pid_speed);
                     g_foc.iq_target = g_pid_speed.output;
                 }
-                /* 位置环：第 80 拍跑一次，跑完清零重新数 */
-                if (s_pos_div == POSITION_LOOP_DIV)
+                else if (s_pos_div == SPEED_LOOP_DIV)  /* 第 40 拍 = 2ms：只跑速度环 */
                 {
-                    s_pos_div = 0;
-                    g_pid_pos.target   = g_foc.pos_target * (PI / 180.0f);   /* 度 -> rad */
-                    g_pid_pos.feedback = encoder_get_mech_angle_total(&g_kth7823);
-                    pid_update(&g_pid_pos);
-                    g_foc.rpm_target = g_pid_pos.output;
+                    g_pid_speed.target   = g_foc.rpm_ramp;
+                    g_pid_speed.feedback = encoder_get_speed_rpm(&g_kth7823);
+                    pid_update(&g_pid_speed);
+                    g_foc.iq_target = g_pid_speed.output;
                 }
                 break;
             case FOC_MODE_STOP:
@@ -155,6 +170,7 @@ void foc_run_init(void)
     g_foc.iq_ref = 0.0f;
     g_foc.rpm_target = 0.0f;
     g_foc.pos_target = 0.0f;
+    g_foc.rpm_ramp = 0.0f;
     g_foc.mode = FOC_MODE_STOP;
 }
 

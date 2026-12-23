@@ -32,6 +32,7 @@
 #include "motor_driver.h"
 #include "current_sense.h"
 #include "encoder.h"
+#include "cmd.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -108,6 +109,8 @@ int main(void)
   current_sense_init(&g_current,&hadc2);
   encoder_init(&g_kth7823, &htim3, ENCODER_CPR, MOTOR_POLE_PAIRS);
   motor_driver_init();
+  profile_init(&g_profile,PROFILE_VMAX_RPM  * TWO_PI / 60.0f,PROFILE_AMAX_RPM_S * TWO_PI / 60.0f);
+  cmd_init();
   foc_run_init();
   /*校准工作：先使能栅极驱动、输出零矢量，让偏置电路进入工作状态后再标电流零偏*/
   motor_driver_enable();
@@ -117,11 +120,8 @@ int main(void)
   else printf("Align Failed\r\n");
   motor_driver_disable();
   HAL_Delay(50);
-  /* 启动 FOC 中断：上电对齐完成后直接速度模式 500rpm */
+  /* 启动 FOC 中断：上电对齐完成后停在 STOP，等待串口命令 */
   printf("HPW_Foc Running\r\n");
-  motor_driver_enable();
-  g_foc.mode = FOC_MODE_SPEED;
-  g_foc.rpm_target = 100;
   __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);   /* 清掉初始化时 UG 置起的 UIF */
   HAL_TIM_Base_Start_IT(&htim2);
   /* USER CODE END 2 */
@@ -133,6 +133,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    cmd_task();
     vofa_send_task();
   }
   /* USER CODE END 3 */

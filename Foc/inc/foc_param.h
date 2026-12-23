@@ -61,6 +61,10 @@ Ki_speed = Kp_speed × (ω_s / 3)       // 单位 A/(rpm·s)
 #define DEADTIME_COMP_VOLT     (VBUS_NOMINAL * DEADTIME_S / PWM_PERIOD_S) /* 12V×0.7us/50us=0.168V */
 #define DEADTIME_CURRENT_FULL  0.02f   /* 满额补偿对应的参考电流(A)，先0.02，按实验调 */
 
+/* ---------------- 速度规划(梯形) ---------------- */
+#define PROFILE_VMAX_RPM     300.0f    /* 巡航速度上限(rpm) */
+#define PROFILE_AMAX_RPM_S  3000.0f    /* 加速度上限(rpm/s)，0.1s 加到 300rpm */
+
 
 typedef enum
 {

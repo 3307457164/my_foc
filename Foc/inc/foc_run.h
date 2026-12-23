@@ -11,8 +11,12 @@
 #include "encoder.h"
 #include "foc_pid.h"
 #include "current_sense.h"
+#include "foc_profile.h"
+
 
 extern Foc_t g_foc;
+extern Pid_t g_pid_id;
+extern Pid_t g_pid_iq;
 extern Pid_t g_pid_pos;
 extern Pid_t g_pid_speed;
 
