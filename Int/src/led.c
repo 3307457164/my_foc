@@ -13,6 +13,7 @@
 void led_init_all(void)
 {
     led_mode_set(LED_MODE_SPD);
+    led_fault_off();
 }
 
 /**
@@ -21,6 +22,14 @@ void led_init_all(void)
 void led_fault_on(void)
 {
     HAL_GPIO_WritePin(LED_FAULT_GPIO_Port, LED_FAULT_Pin, GPIO_PIN_RESET);
+}
+
+/**
+ * @brief  故障灯熄灭
+ */
+void led_fault_off(void)
+{
+    HAL_GPIO_WritePin(LED_FAULT_GPIO_Port, LED_FAULT_Pin, GPIO_PIN_SET);
 }
 
 /**

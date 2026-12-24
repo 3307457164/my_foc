@@ -54,7 +54,7 @@ uint8_t cmd_parser_parse(const char *line, Cmd_t *cmd)
     cmd->rpm = 0;
     cmd->pos_deg = 0;
 
-    /* stop/help 必须完全一致 */
+    /* stop/help/clear/fault 必须完全一致 */
     if (strcmp(line, "stop") == 0)
     {
         cmd->id = CMD_ID_STOP;
@@ -63,6 +63,16 @@ uint8_t cmd_parser_parse(const char *line, Cmd_t *cmd)
     if (strcmp(line, "help") == 0)
     {
         cmd->id = CMD_ID_HELP;
+        return 1U;
+    }
+    if (strcmp(line, "clear") == 0)
+    {
+        cmd->id = CMD_ID_CLEAR;
+        return 1U;
+    }
+    if (strcmp(line, "fault") == 0)
+    {
+        cmd->id = CMD_ID_FAULT;
         return 1U;
     }
     /* rpm= 后面必须直接跟十进制整数 */

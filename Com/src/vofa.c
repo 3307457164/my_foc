@@ -1,4 +1,5 @@
 #include "vofa.h"
+#include <math.h>
 
 //发送结构体实例
 static VofaSend_t s_vofa_send;
@@ -21,35 +22,29 @@ static void vofa_data_process(void)
 /// @param 无 
 void vofa_send_task(void)
 {
-/*     //填需要发送的数据 需要观察的变量等
-    s_vofa_send.send_data_array[0]  = g_foc.iq;
-    s_vofa_send.send_data_array[1]  = g_foc.iq_target;
-    s_vofa_send.send_data_array[2]  = g_foc.id_target;
-    s_vofa_send.send_data_array[3]  = g_current.iu;
-    s_vofa_send.send_data_array[4]  = encoder_get_mech_angle_aligned(&g_kth7823) * 180.0f / PI;
-    s_vofa_send.send_data_array[5]  = encoder_get_speed_rpm(&g_kth7823);
-    s_vofa_send.send_data_array[6]  = g_foc.rpm_target;
-    s_vofa_send.send_data_array[7]  = g_foc.id;
-    s_vofa_send.send_data_array[8]  = g_foc.vq;
-    s_vofa_send.send_data_array[9]  = g_foc.vd;
-    s_vofa_send.send_data_array[10] = g_current.vbus;
-    s_vofa_send.send_data_array[11] = g_foc.theta; */
-        float pos_target_deg = g_profile.theta_target * 180.0f / PI;
-    float pos_actual_deg = encoder_get_mech_angle_total(&g_kth7823) * 180.0f / PI;
+    /* 无感影子运行验证：观测器/PLL 与编码器对照 */
+    float elec_enc_deg = encoder_get_elec_angle(&g_kth7823) * 180.0f / PI;
+    float elec_pll_deg = g_pll.theta * 180.0f / PI;
+    float elec_err_deg = elec_pll_deg - elec_enc_deg;
+    if (elec_err_deg > 180.0f)       elec_err_deg -= 360.0f;
+    else if (elec_err_deg < -180.0f) elec_err_deg += 360.0f;
 
-    s_vofa_send.send_data_array[0]  = pos_target_deg;                       /* 规划位置(°) */
-    s_vofa_send.send_data_array[1]  = pos_actual_deg;                       /* 实际位置(°) */
-    s_vofa_send.send_data_array[2]  = pos_target_deg - pos_actual_deg;      /* 位置误差(°) */
-    s_vofa_send.send_data_array[3]  = g_foc.rpm_ramp;                       /* 速度给定(rpm) */
-    s_vofa_send.send_data_array[4]  = encoder_get_speed_rpm(&g_kth7823);    /* 实际转速(rpm) */
-    s_vofa_send.send_data_array[5]  = g_pid_pos.output;                     /* 位置环输出(rpm) */
-    s_vofa_send.send_data_array[6]  = g_foc.iq_target;                      /* 速度环输出(A) */
-    s_vofa_send.send_data_array[7]  = g_foc.iq_ref;                         /* iq总给定(含前馈) */
-    s_vofa_send.send_data_array[8]  = g_foc.iq;                             /* 实际iq */
-    s_vofa_send.send_data_array[9]  = g_foc.id;
-    s_vofa_send.send_data_array[10] = g_foc.vq;
-    s_vofa_send.send_data_array[11] = g_current.vbus;
+    float emf_hat = sqrtf(g_emf_obs.e_hat_alpha * g_emf_obs.e_hat_alpha
+                        + g_emf_obs.e_hat_beta  * g_emf_obs.e_hat_beta);
+    float emf_theory = EMF_KE * fabsf(encoder_get_mech_speed(&g_kth7823));
 
+    s_vofa_send.send_data_array[0]  = elec_enc_deg;                         /* 编码器电角度(°) */
+    s_vofa_send.send_data_array[1]  = elec_pll_deg;                         /* PLL电角度(°) */
+    s_vofa_send.send_data_array[2]  = elec_err_deg;                         /* 角度差 PLL-编码器(°) */
+    s_vofa_send.send_data_array[3]  = emf_hat;                              /* 观测反电动势幅值(V) */
+    s_vofa_send.send_data_array[4]  = emf_theory;                           /* 理论反电动势(V) */
+    s_vofa_send.send_data_array[5]  = encoder_get_speed_rpm(&g_kth7823);    /* 编码器转速(rpm) */
+    s_vofa_send.send_data_array[6]  = g_pll.omega_filt * 60.0f / (TWO_PI * MOTOR_POLE_PAIRS); /* PLL转速(rpm) */
+    s_vofa_send.send_data_array[7]  = (float)g_pll.locked;                  /* PLL锁定标志 */
+    s_vofa_send.send_data_array[8]  = g_emf_obs.omega * 60.0f / (TWO_PI * MOTOR_POLE_PAIRS);  /* 幅值法转速(rpm) */
+    s_vofa_send.send_data_array[9]  = g_foc.iq;                             /* 实际iq(A) */
+    s_vofa_send.send_data_array[10] = g_foc.vq;                             /* vq(V) */
+    s_vofa_send.send_data_array[11] = g_current.vbus;                       /* 母线电压(V) */
 
     vofa_data_process();
 }

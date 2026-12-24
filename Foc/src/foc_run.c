@@ -1,4 +1,5 @@
 #include "foc_run.h"
+#include "fault.h"
 
 Foc_t g_foc;
 Pid_t g_pid_id;
@@ -21,6 +22,27 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     {
         encoder_update(&g_kth7823);
         current_sense_update(&g_current);
+
+        /* 检查是否有故障，故障就停机直接返回 */
+        fault_fast_update();
+        if (fault_is_active())
+        {
+            motor_driver_disable();
+            /* 撤销运动目标和电流目标，防止清除故障后自动重新启动 */
+            g_foc.rpm_target = 0.0f;
+            g_foc.iq_target  = 0.0f;
+            g_foc.id_target  = 0.0f;
+            /* 输出电压清零 */
+            g_foc.vd = 0.0f;
+            g_foc.vq = 0.0f;
+            /* 清除 PID 积分，防止故障清除后带上故障前积累的输出 */
+            pid_reset(&g_pid_speed);
+            pid_reset(&g_pid_pos);
+            pid_reset(&g_pid_id);
+            pid_reset(&g_pid_iq);
+            return;
+        }
+
         g_foc.theta = encoder_get_elec_angle(&g_kth7823);
 
         switch (g_foc.mode)
@@ -34,6 +56,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 if (++s_spd_div >= SPEED_LOOP_DIV)
                 {
                     s_spd_div = 0;
+                    fault_slow_update();
                     /* 速度给定按加速度上限斜坡推进，不再阶跃 */
                     g_foc.rpm_ramp = profile_slew(g_foc.rpm_target, g_foc.rpm_ramp,PROFILE_AMAX_RPM_S, SPEED_LOOP_TS);
                     g_pid_speed.target   = g_foc.rpm_ramp;
@@ -69,6 +92,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 }
                 else if (s_pos_div == SPEED_LOOP_DIV)  /* 第 40 拍 = 2ms：只跑速度环 */
                 {
+                    fault_slow_update();
                     g_pid_speed.target   = g_foc.rpm_ramp;
                     g_pid_speed.feedback = encoder_get_speed_rpm(&g_kth7823);
                     pid_update(&g_pid_speed);
@@ -116,6 +140,9 @@ static void foc_output(void)
     voltage_circle_limit(&g_foc, g_current.vbus);   /* 必须在 inv_park 之前 */
     inv_park(&g_foc);
     inv_clarke(&g_foc);
+    /* 无感影子运行：观测器 + PLL 每拍并行计算，控制仍用编码器角度 */
+    emf_obs_update(&g_emf_obs, g_foc.valpha, g_foc.vbeta, g_foc.ialpha, g_foc.ibeta);
+    pll_update(&g_pll, g_emf_obs.e_hat_alpha, g_emf_obs.e_hat_beta);
     if(g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION) deadtime_compensate(&g_foc);   /* 在 SVPWM 零序注入之前加 */
     svpwm_calc(&g_foc, g_current.vbus);
     motor_drive_pwm_update(&g_foc);
@@ -174,7 +201,7 @@ void foc_run_init(void)
     g_foc.mode = FOC_MODE_STOP;
 }
 
-static void foc_align_move(float target, uint16_t move_ms, uint16_t hold_ms)
+static uint8_t foc_align_move(float target, uint16_t move_ms, uint16_t hold_ms)
 {
     float start = g_foc.theta;
     uint32_t total = (uint32_t)move_ms + hold_ms;
@@ -199,12 +226,20 @@ static void foc_align_move(float target, uint16_t move_ms, uint16_t hold_ms)
 
         encoder_update(&g_kth7823);
         current_sense_update(&g_current);
+
+        /* 中断还没开，故障检测要手动跑 */
+        fault_fast_update();
+        if (fault_is_active()) return 0u;
+
         HAL_Delay(1U);
     }
+    return 1u;
 }
 
 uint8_t foc_align_rotor(void)
 {
+    uint8_t ok;
+
     current_sense_update(&g_current);
     g_current.vbus = g_current.vbus_raw;
     if (g_current.vbus < VBUS_MIN_RUN) return 0u;
@@ -212,22 +247,27 @@ uint8_t foc_align_rotor(void)
     g_foc.theta = ALIGN_THETA;
 
     /* 0° → +90°，慢慢拉 */
-    foc_align_move(ALIGN_THETA + ALIGN_SWING_ANGLE,
-                   ALIGN_MOVE_MS, ALIGN_END_HOLD_MS);
+    ok = foc_align_move(ALIGN_THETA + ALIGN_SWING_ANGLE,
+                        ALIGN_MOVE_MS, ALIGN_END_HOLD_MS);
 
     /* +90° → -90°，慢慢拉到另一侧 */
-    foc_align_move(ALIGN_THETA - ALIGN_SWING_ANGLE,
-                   ALIGN_MOVE_MS * 2U, ALIGN_END_HOLD_MS);
+    if (ok) ok = foc_align_move(ALIGN_THETA - ALIGN_SWING_ANGLE,
+                                ALIGN_MOVE_MS * 2U, ALIGN_END_HOLD_MS);
 
     /* -90° → 0°，回到最终零点并稳定 */
-    foc_align_move(ALIGN_THETA,
-                   ALIGN_MOVE_MS, ALIGN_HOLD_MS);
+    if (ok) ok = foc_align_move(ALIGN_THETA,
+                                ALIGN_MOVE_MS, ALIGN_HOLD_MS);
 
-    encoder_set_zero(&g_kth7823);
+    /* 趁电压还吸着、转子还贴着磁场，把这一刻记成电角度零点 */
+    if (ok && !fault_is_active())
+    {
+        encoder_set_zero(&g_kth7823);
+    }
 
+    /* 撤力：零矢量，三相占空比都是 50%，不产生任何转矩 */
     g_foc.vd = 0.0f;
     g_foc.vq = 0.0f;
     foc_output();
 
-    return 1u;
+    return (ok && !fault_is_active()) ? 1u : 0u;
 }

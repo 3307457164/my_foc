@@ -33,6 +33,10 @@
 #include "current_sense.h"
 #include "encoder.h"
 #include "cmd.h"
+#include "fault.h"
+#include "led_state.h"
+#include "foc_observer.h"
+#include "foc_pll.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -107,11 +111,14 @@ int main(void)
   /*硬件接口层初始化*/
   led_init_all();
   current_sense_init(&g_current,&hadc2);
+  fault_init();
   encoder_init(&g_kth7823, &htim3, ENCODER_CPR, MOTOR_POLE_PAIRS);
   motor_driver_init();
   profile_init(&g_profile,PROFILE_VMAX_RPM  * TWO_PI / 60.0f,PROFILE_AMAX_RPM_S * TWO_PI / 60.0f);
   cmd_init();
   foc_run_init();
+  emf_obs_init(&g_emf_obs);
+  pll_init(&g_pll);
   /*校准工作：先使能栅极驱动、输出零矢量，让偏置电路进入工作状态后再标电流零偏*/
   motor_driver_enable();
   HAL_Delay(100);
@@ -134,6 +141,7 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     cmd_task();
+    led_state_task();
     vofa_send_task();
   }
   /* USER CODE END 3 */

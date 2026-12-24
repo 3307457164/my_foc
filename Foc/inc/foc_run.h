@@ -12,6 +12,8 @@
 #include "foc_pid.h"
 #include "current_sense.h"
 #include "foc_profile.h"
+#include "foc_observer.h"
+#include "foc_pll.h"
 
 
 extern Foc_t g_foc;

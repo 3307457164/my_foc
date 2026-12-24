@@ -7,9 +7,11 @@
 typedef enum
 {
     CMD_ID_NONE = 0,
+    CMD_ID_CLEAR,
     CMD_ID_STOP,
     CMD_ID_RPM,
     CMD_ID_POS,
+    CMD_ID_FAULT,
     CMD_ID_HELP
 } CmdId_t;
 

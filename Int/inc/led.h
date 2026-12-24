@@ -17,6 +17,7 @@ typedef enum
 void led_init_all(void);
 
 void led_fault_on(void);
+void led_fault_off(void);
 void led_fault_toggle(void);
 
 void led_mode_set(Led_Mode_t mode);
