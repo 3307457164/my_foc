@@ -22,6 +22,12 @@ static void vofa_data_process(void)
 /// @param 无 
 void vofa_send_task(void)
 {
+    /* ===== 临时3通道：三相电流 ===== */
+    s_vofa_send.send_data_array[0] = g_current.iu;   /* U相电流(A) */
+    s_vofa_send.send_data_array[1] = g_current.iv;   /* V相电流(A) */
+    s_vofa_send.send_data_array[2] = g_current.iw;   /* W相电流(A) */
+
+#if 0
     /* 无感影子运行验证：观测器/PLL 与编码器对照 */
     float elec_enc_deg = encoder_get_elec_angle(&g_kth7823) * 180.0f / PI;
     float elec_pll_deg = g_pll.theta * 180.0f / PI;
@@ -42,9 +48,10 @@ void vofa_send_task(void)
     s_vofa_send.send_data_array[6]  = g_pll.omega_filt * 60.0f / (TWO_PI * MOTOR_POLE_PAIRS); /* PLL转速(rpm) */
     s_vofa_send.send_data_array[7]  = (float)g_pll.locked;                  /* PLL锁定标志 */
     s_vofa_send.send_data_array[8]  = g_emf_obs.omega * 60.0f / (TWO_PI * MOTOR_POLE_PAIRS);  /* 幅值法转速(rpm) */
-    s_vofa_send.send_data_array[9]  = g_foc.iq;                             /* 实际iq(A) */
-    s_vofa_send.send_data_array[10] = g_foc.vq;                             /* vq(V) */
-    s_vofa_send.send_data_array[11] = g_current.vbus;                       /* 母线电压(V) */
+    s_vofa_send.send_data_array[9]  = g_current.iu;                             /* 实际iq(A) */
+    s_vofa_send.send_data_array[10] = g_current.iv;                             /* vq(V) */
+    s_vofa_send.send_data_array[11] = g_current.iw;                       /* 母线电压(V) */
+#endif
 
     vofa_data_process();
 }

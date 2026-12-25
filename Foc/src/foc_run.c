@@ -154,6 +154,15 @@ static void foc_current_loop(void)
     clarke(&g_foc, g_current.iu, g_current.iv, g_current.iw);
     park(&g_foc);
 
+    /* 停机：不输出电压，清零给定和 PI 输出，避免积分器对着零漂空转到 2~7V */
+    if (g_foc.mode == FOC_MODE_STOP)
+    {
+        g_foc.iq_ref = 0.0f;
+        g_foc.vd = 0.0f;
+        g_foc.vq = 0.0f;
+        return;
+    }
+
     /* 开环：电压硬给，PI 不参与；clarke/park 照跑，vofa 还能看 id/iq */
     if (g_foc.mode == FOC_MODE_OPENLOOP)
     {

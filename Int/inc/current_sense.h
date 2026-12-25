@@ -10,8 +10,8 @@
 #define MOTOR_SAMPLE_CCR    ((uint32_t)(UVW_ARR) - MOTOR_SAMPLE_OFFSET)
 
 /*3.3V / 4096 = 0.806mV  ← 一个计数代表多少伏
-  0.01Ω × 10 = 0.1V/A  ← 1安培在运放输出端产生多少伏
-  0.806mV / 0.1V/A = 8.6mA ← 一个计数代表多少安培*/
+  0.05Ω × 10 = 0.5V/A  ← 1安培在运放输出端产生多少伏
+  0.806mV / 0.5V/A = 1.61mA ← 一个计数代表多少安培*/
 #define CS_AMP_PER_COUNT (CS_ADC_VREF / CS_ADC_FULL_SCALE / (CS_SHUNT_OHM * CS_AMP_GAIN))
 #define CS_VBUS_PER_COUNT (CS_ADC_VREF/CS_ADC_FULL_SCALE/VBUS_SENSE_DIV )/*ADC采集一个数代表母线多少真实电压*/
 

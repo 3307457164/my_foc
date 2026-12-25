@@ -17,7 +17,7 @@
 
 
 /* ---- 电流采样电路 ---- */
-#define CS_SHUNT_OHM     0.01f            /* 下桥采样电阻 10mΩ */
+#define CS_SHUNT_OHM     0.05f            /* 下桥采样电阻 50mΩ */
 #define CS_AMP_GAIN      10.0f             /* 差分放大器增益 */
 
 /* ---- ADC 芯片 ---- */
