@@ -115,7 +115,7 @@ static CmdRes_t cmd_handle_rpm(const Cmd_t *cmd)
         pid_reset(&g_pid_speed);
         pid_reset(&g_pid_iq);
         pid_reset(&g_pid_id);
-        g_foc.rpm_ramp = encoder_get_speed_rpm(&g_kth7823);
+        g_foc.rpm_ramp = foc_get_speed_rpm();
     }
 
     g_foc.rpm_target = (float)cmd->rpm;
@@ -126,10 +126,36 @@ static CmdRes_t cmd_handle_rpm(const Cmd_t *cmd)
 }
 
 /**
+ * @brief enc 命令：选择有感/无感(1=有感 0=无感)，只允许在 STOP 下切换
+ */
+static CmdRes_t cmd_handle_enc(const Cmd_t *cmd)
+{
+    if ((cmd->enc != 0) && (cmd->enc != 1))
+    {
+        printf("error\r\n");
+        return CMD_RES_ERR;
+    }
+    if (g_foc.mode != FOC_MODE_STOP)
+    {
+        printf("error\r\n");
+        return CMD_RES_ERR;
+    }
+
+    g_use_encoder = (uint8_t)cmd->enc;
+    printf("ok\r\n");
+    return CMD_RES_OK;
+}
+
+/**
  * @brief pos 命令：相对当前位置走 N 度，走完停在目标位置
  */
 static CmdRes_t cmd_handle_pos(const Cmd_t *cmd)
 {
+    if (!g_use_encoder)
+    {
+        printf("error\r\n");   /* 无感没有绝对位置，不支持位置控制 */
+        return CMD_RES_ERR;
+    }
     if ((cmd->pos_deg < -CMD_POS_LIMIT_DEG) || (cmd->pos_deg > CMD_POS_LIMIT_DEG))
     {
         printf("error\r\n");
@@ -193,7 +219,7 @@ static CmdRes_t cmd_handle_fault(const Cmd_t *cmd)
 static CmdRes_t cmd_handle_help(const Cmd_t *cmd)
 {
     (void)cmd;
-    printf("rpm=<n> pos=<deg> stop clear fault help\r\n");
+    printf("rpm=<n> pos=<deg> enc=<0|1> stop clear fault help\r\n");
     return CMD_RES_OK;
 }
 
@@ -214,6 +240,7 @@ static const CmdItem_t s_cmd_table[] =
     { CMD_ID_STOP,  cmd_handle_stop  },
     { CMD_ID_RPM,   cmd_handle_rpm   },
     { CMD_ID_POS,   cmd_handle_pos   },
+    { CMD_ID_ENC,   cmd_handle_enc   },
     { CMD_ID_FAULT, cmd_handle_fault },
     { CMD_ID_HELP,  cmd_handle_help  },
 };

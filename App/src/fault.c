@@ -10,6 +10,7 @@ static uint16_t s_uv_count = 0;//欠压时间计数
 static uint16_t s_ov_count = 0;//过压时间计数
 static uint16_t s_stall_count = 0;//堵转时间计数
 static uint16_t s_oc_count    = 0;//过流时间计数
+static uint16_t s_emf_lost_cnt = 0;//反电动势跌落计数
 
 /// @brief 置位故障模式位
 /// @param fault_code 故障码值
@@ -26,6 +27,7 @@ void fault_init(void)
     s_ov_count = 0;
     s_uv_count = 0;
     s_stall_count = 0;
+    s_emf_lost_cnt = 0;
 }
 
 /// @brief 检查是否过压欠压
@@ -73,7 +75,7 @@ static void fault_check_stall(void)
     }
     /* 获取目标转速、实际转速和q轴电流的绝对值 */
     rpm_target_abs = fabsf(g_foc.rpm_ramp);
-    rpm_truth_abs  = fabsf(encoder_get_speed_rpm(&g_kth7823));
+    rpm_truth_abs  = fabsf(foc_get_speed_rpm());
     iq_abs         = fabsf(g_foc.iq);
 
     /* 根据目标转速动态计算堵转转速阈值 */
@@ -97,6 +99,39 @@ static void fault_check_stall(void)
     }
     /* 连续满足约300ms后锁存堵转故障 */
     if (s_stall_count >= STALL_CONFIRM_CNT) fault_set(FAULT_STALL);
+}
+
+/**
+ * @brief 无感运行跌落检测：反电动势消失 → 失步/堵转/掉电
+ * @param  NONE
+ */
+static void fault_check_emf_lost(void)
+{
+    float emf2;
+
+    /* 只在无感速度闭环时监控；IF 强拖阶段反电动势还没起来，不判 */
+    if (g_use_encoder || (g_foc.mode != FOC_MODE_SPEED) || foc_if_start_is_active())
+    {
+        s_emf_lost_cnt = 0;
+        return;
+    }
+
+    /* 用平方比较，省一次 sqrtf（20kHz 每拍都跑） */
+    emf2 = g_emf_obs.e_hat_alpha * g_emf_obs.e_hat_alpha
+         + g_emf_obs.e_hat_beta  * g_emf_obs.e_hat_beta;
+
+    if (emf2 < (SENSORLESS_EMF_MIN * SENSORLESS_EMF_MIN))
+    {
+        if (s_emf_lost_cnt < 65535u) s_emf_lost_cnt++;
+        if (s_emf_lost_cnt >= SENSORLESS_EMF_LOST_TICKS)
+        {
+            fault_set(FAULT_EMF_LOST);
+        }
+    }
+    else
+    {
+        s_emf_lost_cnt = 0;
+    }
 }
 
 /**
@@ -124,6 +159,7 @@ void fault_fast_update(void)
 {
     fault_check_vbus();
     fault_check_overcurrent();
+    fault_check_emf_lost();
 }
 
 /// @brief 慢速检测故障
@@ -207,5 +243,6 @@ void fault_clear(void)
         s_uv_count = 0;
         s_stall_count = 0;
         s_oc_count = 0;
+        s_emf_lost_cnt = 0;
     }
 }

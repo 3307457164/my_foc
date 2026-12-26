@@ -53,6 +53,7 @@ uint8_t cmd_parser_parse(const char *line, Cmd_t *cmd)
     cmd->id  = CMD_ID_NONE;
     cmd->rpm = 0;
     cmd->pos_deg = 0;
+    cmd->enc = 0;
 
     /* stop/help/clear/fault 必须完全一致 */
     if (strcmp(line, "stop") == 0)
@@ -87,6 +88,13 @@ uint8_t cmd_parser_parse(const char *line, Cmd_t *cmd)
     {
         if (!cmd_parser_parse_i32(&line[4], &cmd->pos_deg)) return 0U;
         cmd->id = CMD_ID_POS;
+        return 1U;
+    }
+    /* enc= 后面必须直接跟 0(无感) 或 1(有感) */
+    if (strncmp(line, "enc=", 4U) == 0)
+    {
+        if (!cmd_parser_parse_i32(&line[4], &cmd->enc)) return 0U;
+        cmd->id = CMD_ID_ENC;
         return 1U;
     }
     return 0U;

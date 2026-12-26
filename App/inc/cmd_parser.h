@@ -11,6 +11,7 @@ typedef enum
     CMD_ID_STOP,
     CMD_ID_RPM,
     CMD_ID_POS,
+    CMD_ID_ENC,
     CMD_ID_FAULT,
     CMD_ID_HELP
 } CmdId_t;
@@ -21,6 +22,7 @@ typedef struct
     CmdId_t id;      /* 命令类型 */
     int32_t rpm;     /* rpm= 命令携带的数值 */
     int32_t pos_deg; /* pos= 命令携带的角度(度)，带符号，相对当前位置 */
+    int32_t enc;     /* enc= 命令：1=有感 0=无感 */
 } Cmd_t;
 
 /**

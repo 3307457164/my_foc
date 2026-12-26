@@ -65,6 +65,12 @@ Ki_speed = Kp_speed × (ω_s / 3)       // 单位 A/(rpm·s)
 #define PROFILE_VMAX_RPM     300.0f    /* 巡航速度上限(rpm) */
 #define PROFILE_AMAX_RPM_S  3000.0f    /* 加速度上限(rpm/s)，0.1s 加到 300rpm */
 
+/* ---------------- 有感/无感运行 ---------------- */
+#define USE_ENCODER_DEFAULT        1u      /* 1 = 有感(编码器) ; 0 = 无感(观测器+PLL)，可在 STOP 下用 enc=0/1 切换 */
+#define SENSORLESS_MIN_RPM         250.0f  /* 无感闭环可接手的最低转速(rpm) */
+#define SENSORLESS_EMF_MIN         0.70f   /* 运行中 |ê| 低于此值判跌落(约130rpm) */
+#define SENSORLESS_EMF_LOST_TICKS  1000u   /* 20kHz 连续50ms确认，躲开瞬时扰动 */
+
 
 typedef enum
 {

@@ -7,14 +7,18 @@ Pid_t g_pid_iq;
 Pid_t g_pid_speed;
 Pid_t g_pid_pos;
 
+uint8_t g_use_encoder = USE_ENCODER_DEFAULT;   /* 1 = 有感(编码器) ; 0 = 无感(观测器+PLL) */
+
 static uint16_t s_spd_div = 0;
 static uint16_t s_pos_div = 0;
 static float    s_ol_theta = 0.0f;   /* 开环：自己积分出来的电角度 */
-
-//uint16_t test=0;
+static FocMode_t s_last_mode = FOC_MODE_STOP;   /* 上一拍的模式，用来检测进入沿 */
 
 static void foc_output(void);
 static void foc_current_loop(void);
+float foc_get_speed_rpm(void);
+static float foc_angle_get(void);
+static void foc_speed_enter(void);
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
@@ -27,6 +31,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         fault_fast_update();
         if (fault_is_active())
         {
+            foc_if_start_abort();
             motor_driver_disable();
             /* 撤销运动目标和电流目标，防止清除故障后自动重新启动 */
             g_foc.rpm_target = 0.0f;
@@ -43,7 +48,57 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             return;
         }
 
-        g_foc.theta = encoder_get_elec_angle(&g_kth7823);
+        /* 模式切换沿：进入速度模式时决定要不要走 IF 启动，离开则取消 */
+        if (g_foc.mode != s_last_mode)
+        {
+            if (g_foc.mode == FOC_MODE_SPEED) foc_speed_enter();
+            else foc_if_start_abort();
+            s_last_mode = g_foc.mode;
+        }
+
+        /* 无感起步：IF 强拖中，角度和电流给定都由启动策略接管，速度环暂停 */
+        if (g_if_start.active)
+        {
+            float emf = sqrtf(g_emf_obs.e_hat_alpha * g_emf_obs.e_hat_alpha
+                            + g_emf_obs.e_hat_beta  * g_emf_obs.e_hat_beta);
+            uint8_t rst = foc_if_start_update(emf, g_pll.theta, g_pll.locked);
+
+            g_foc.id_target = g_if_start.id_a;
+            g_foc.iq_target = g_if_start.iq_a;
+
+            if (rst == IF_START_READY)
+            {
+                /* 交接给速度环：mode 不变(仍是 SPEED)，预置积分防掉速 */
+                float dir = (g_if_start.dir > 0) ? 1.0f : -1.0f;
+                g_foc.rpm_ramp         = g_if_start.rpm;
+                g_pid_speed.error_last = 0.0f;
+                g_pid_speed.integral   = dir * IF_START_SWITCH_IQ / PID_KI_SPEED;
+                g_pid_speed.output     = dir * IF_START_SWITCH_IQ;
+                foc_if_start_abort();
+            }
+            else if (rst == IF_START_FAILED)
+            {
+                /* 启动超时：撤力回 STOP，等重新下命令 */
+                g_foc.mode       = FOC_MODE_STOP;
+                g_foc.rpm_target = 0.0f;
+                g_foc.iq_target  = 0.0f;
+                g_foc.id_target  = 0.0f;
+                g_foc.rpm_ramp   = 0.0f;
+                g_foc.vd         = 0.0f;
+                g_foc.vq         = 0.0f;
+                pid_reset(&g_pid_speed);
+                pid_reset(&g_pid_pos);
+                pid_reset(&g_pid_id);
+                pid_reset(&g_pid_iq);
+                foc_if_start_abort();
+                motor_driver_disable();
+                s_last_mode = FOC_MODE_STOP;
+                return;
+            }
+        }
+
+        /* 这一拍的电角度 */
+        g_foc.theta = foc_angle_get();
 
         switch (g_foc.mode)
         {
@@ -53,14 +108,14 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 g_foc.theta = s_ol_theta;
                 break;
             case FOC_MODE_SPEED:
-                if (++s_spd_div >= SPEED_LOOP_DIV)
+                if ((!g_if_start.active) && (++s_spd_div >= SPEED_LOOP_DIV))
                 {
                     s_spd_div = 0;
                     fault_slow_update();
                     /* 速度给定按加速度上限斜坡推进，不再阶跃 */
                     g_foc.rpm_ramp = profile_slew(g_foc.rpm_target, g_foc.rpm_ramp,PROFILE_AMAX_RPM_S, SPEED_LOOP_TS);
                     g_pid_speed.target   = g_foc.rpm_ramp;
-                    g_pid_speed.feedback = encoder_get_speed_rpm(&g_kth7823);
+                    g_pid_speed.feedback = foc_get_speed_rpm();
                     pid_update(&g_pid_speed);
                     g_foc.iq_target = g_pid_speed.output;
                 }
@@ -115,6 +170,38 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     }
 }
 
+/* 当前实际转速(rpm)：有感用编码器，无感用 PLL 转速 */
+float foc_get_speed_rpm(void)
+{
+    if (g_use_encoder) return encoder_get_speed_rpm(&g_kth7823);
+    return g_pll.omega_filt * 60.0f / (TWO_PI * (float)MOTOR_POLE_PAIRS);
+}
+
+/* 这一拍的电角度来源：IF 强拖 > 编码器 > PLL */
+static float foc_angle_get(void)
+{
+    if (g_if_start.active) return g_if_start.theta;
+    if (g_use_encoder)     return encoder_get_elec_angle(&g_kth7823);
+    return g_pll.theta;
+}
+
+/* 进入速度模式那一拍调用：无感静止起步先走 IF 强拖，其余直接闭环 */
+static void foc_speed_enter(void)
+{
+    foc_if_start_abort();
+
+    if (g_use_encoder) return;   /* 有感直接闭环，不用强拖 */
+
+    /* 已经在转且 PLL 锁定：直接接手闭环，不用强拖 */
+    if (g_pll.locked && (fabsf(foc_get_speed_rpm()) >= SENSORLESS_MIN_RPM)) return;
+
+    g_foc.rpm_ramp = 0.0f;
+    pid_reset(&g_pid_speed);
+    pid_reset(&g_pid_iq);
+    pid_reset(&g_pid_id);
+    foc_if_start_begin((g_foc.rpm_target >= 0.0f) ? 1 : -1);
+}
+
 /* ---------- 三相占空比输出给UVW---------- */
 static void foc_output(void)
 {
@@ -162,10 +249,21 @@ static void foc_current_loop(void)
     float vd_ff = 0.0f;
     float vq_ff = 0.0f;
 
-    if (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION)
+    if ((g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION) && (!g_if_start.active))
     {
-        float omega_m = encoder_get_mech_speed(&g_kth7823);
-        float omega_e = encoder_get_elec_speed(&g_kth7823);
+        float omega_m;
+        float omega_e;
+
+        if (g_use_encoder)
+        {
+            omega_m = encoder_get_mech_speed(&g_kth7823);
+            omega_e = encoder_get_elec_speed(&g_kth7823);
+        }
+        else
+        {
+            omega_e = g_pll.omega_filt;
+            omega_m = omega_e / (float)MOTOR_POLE_PAIRS;
+        }
 
         vd_ff = -omega_e * MOTOR_LQ * g_foc.iq;
         vq_ff =  EMF_KE * omega_m + omega_e * MOTOR_LD * g_foc.id;
@@ -179,9 +277,9 @@ static void foc_current_loop(void)
     g_pid_iq.out_max =  vq_avail;
     g_pid_iq.out_min = -vq_avail;
 
-    /* 齿槽前馈：按对齐后的机械角查表 */
+    /* 齿槽前馈：按对齐后的机械角查表，只在有感闭环下生效 */
     float iq_ff = 0.0f;
-    if (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION)
+    if ((g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION) && g_use_encoder)
     {
         iq_ff = foc_cogging_get(encoder_get_mech_angle_aligned(&g_kth7823));
     }
