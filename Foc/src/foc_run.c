@@ -100,7 +100,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 }
                 break;
             case FOC_MODE_STOP:
-                break;
+                /* 停机：不输出电压，也不跑观测器/PLL/电流环(占空比已由驱动关断)。
+                   直接返回把 20kHz 中断压到最短，避免把主循环(SysTick/串口)饿死 */
+                g_foc.iq_ref = 0.0f;
+                g_foc.vd = 0.0f;
+                g_foc.vq = 0.0f;
+                return;
             default:
                 break;
         }
@@ -110,34 +115,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     }
 }
 
-/* 电压圆限幅：|v| 超过 vlim 就按比例缩到圆上。
-   Clarke 是幅值不变型，线性 SVPWM 能输出的最大电压矢量幅值 = vbus/√3。
-   用实测 vbus，母线电压下降时上限也跟着降。 */
-static void voltage_circle_limit(Foc_t *foc, float vbus)
-{
-    float vlim  = VOLT_LIMIT_SCALE * vbus / SQRT3;
-    float vmag2 = foc->vd * foc->vd + foc->vq * foc->vq;
-
-    if (vmag2 <= vlim * vlim) return;      /* 没超圆直接返回，不浪费 sqrt */
-
-    float vmag = sqrtf(vmag2);
-    float k    = vlim / vmag;
-
-    /* 把被削掉的电压从电流环积分里退回去，防止积分继续顶 */
-    if (g_pid_id.ki > 0.0f)
-        g_pid_id.integral -= foc->vd * (1.0f - k) / g_pid_id.ki;
-    if (g_pid_iq.ki > 0.0f)
-        g_pid_iq.integral -= foc->vq * (1.0f - k) / g_pid_iq.ki;
-
-    foc->vd *= k;
-    foc->vq *= k;
-}
-
-
 /* ---------- 三相占空比输出给UVW---------- */
 static void foc_output(void)
 {
-    voltage_circle_limit(&g_foc, g_current.vbus);   /* 必须在 inv_park 之前 */
     inv_park(&g_foc);
     inv_clarke(&g_foc);
     /* 无感影子运行：观测器 + PLL 每拍并行计算，控制仍用编码器角度 */
@@ -171,6 +151,34 @@ static void foc_current_loop(void)
         return;
     }
 
+    /* 交叉耦合 + 反电动势前馈：
+       vd_ff = -ωe·Lq·iq
+       vq_ff = Ke·ωm + ωe·Ld·id
+       前馈先占住一部分电压圆，PI 只输出剩下的额度 */
+    float vmax = (g_current.vbus > VBUS_MIN_RUN) ? (VOLT_LIMIT_SCALE * g_current.vbus / SQRT3)
+                                                 : (VOLT_LIMIT_SCALE * VBUS_MIN_RUN / SQRT3);
+    float vd_avail = vmax;
+    float vq_avail = vmax;
+    float vd_ff = 0.0f;
+    float vq_ff = 0.0f;
+
+    if (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION)
+    {
+        float omega_m = encoder_get_mech_speed(&g_kth7823);
+        float omega_e = encoder_get_elec_speed(&g_kth7823);
+
+        vd_ff = -omega_e * MOTOR_LQ * g_foc.iq;
+        vq_ff =  EMF_KE * omega_m + omega_e * MOTOR_LD * g_foc.id;
+
+        vd_avail = vmax - fabsf(vd_ff);   if (vd_avail < 0.0f) vd_avail = 0.0f;
+        vq_avail = vmax - fabsf(vq_ff);   if (vq_avail < 0.0f) vq_avail = 0.0f;
+    }
+
+    g_pid_id.out_max =  vd_avail;
+    g_pid_id.out_min = -vd_avail;
+    g_pid_iq.out_max =  vq_avail;
+    g_pid_iq.out_min = -vq_avail;
+
     /* 齿槽前馈：按对齐后的机械角查表 */
     float iq_ff = 0.0f;
     if (g_foc.mode == FOC_MODE_SPEED || g_foc.mode == FOC_MODE_POSITION)
@@ -184,12 +192,21 @@ static void foc_current_loop(void)
     g_pid_iq.target = g_foc.iq_ref;
     g_pid_iq.feedback = g_foc.iq;
     pid_update(&g_pid_iq);
-    g_foc.vq = g_pid_iq.output;
+    g_foc.vq = g_pid_iq.output + vq_ff;
 
     g_pid_id.target   = g_foc.id_target;
     g_pid_id.feedback = g_foc.id;
     pid_update(&g_pid_id);
-    g_foc.vd = g_pid_id.output;
+    g_foc.vd = g_pid_id.output + vd_ff;
+
+    /* 前馈加上后电压圆兜底，保证送进 SVPWM 的矢量一定在圆内 */
+    float mag2 = g_foc.vd * g_foc.vd + g_foc.vq * g_foc.vq;
+    if (mag2 > vmax * vmax)
+    {
+        float k = vmax / sqrtf(mag2);
+        g_foc.vd *= k;
+        g_foc.vq *= k;
+    }
 }
 
 void foc_run_init(void)

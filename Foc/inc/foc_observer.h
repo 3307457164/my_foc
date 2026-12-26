@@ -8,7 +8,7 @@
 #define EMF_OBS_L           (0.5f * (MOTOR_LD + MOTOR_LQ))   /* 平均电感 1.5mH */
 #define EMF_OBS_K1          (2.0f * EMF_OBS_WO * EMF_OBS_L - MOTOR_RS) /* 2×带宽×平均电感−相电阻 = 7.9Ω */
 #define EMF_OBS_K2          (EMF_OBS_L * EMF_OBS_WO * EMF_OBS_WO)     /* 平均电感×带宽² = 54000 */
-#define MOTOR_FLUX_LAMBDA   (EMF_KE / MOTOR_POLE_PAIRS)      /* 永磁体磁链 11.37mWb */
+#define MOTOR_FLUX_LAMBDA   (EMF_KE / MOTOR_POLE_PAIRS)      /* 永磁体磁链 7.36mWb(实测 EMF_KE 折算) */
 
 typedef struct
 {

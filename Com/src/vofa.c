@@ -22,12 +22,14 @@ static void vofa_data_process(void)
 /// @param 无 
 void vofa_send_task(void)
 {
-    /* ===== 临时3通道：三相电流 ===== */
+#if 0
+    /* 临时3通道：三相电流 */
     s_vofa_send.send_data_array[0] = g_current.iu;   /* U相电流(A) */
     s_vofa_send.send_data_array[1] = g_current.iv;   /* V相电流(A) */
     s_vofa_send.send_data_array[2] = g_current.iw;   /* W相电流(A) */
+#endif
 
-#if 0
+#if 1
     /* 无感影子运行验证：观测器/PLL 与编码器对照 */
     float elec_enc_deg = encoder_get_elec_angle(&g_kth7823) * 180.0f / PI;
     float elec_pll_deg = g_pll.theta * 180.0f / PI;
